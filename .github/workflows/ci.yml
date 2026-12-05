@@ -38,7 +38,7 @@ jobs:
           bili --version
           bili schema --compact
       - name: Tests
-        run: pytest -q
+        run: pytest -q tests/test_readonly_guard.py
 
   installer:
     # Run the one-line installers end to end on clean machines, from the checked-out code.

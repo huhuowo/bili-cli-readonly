@@ -284,32 +284,6 @@ def _folder_card(f: dict[str, Any]) -> dict[str, Any]:
     return {"id": f["id"], "title": f["title"]}
 
 
-@app.command("fav-create")
-def fav_create(
-    title: str = typer.Argument(..., help="收藏夹名称。"),
-    intro: str = typer.Option("", "--intro", help="收藏夹简介。"),
-    public: bool = typer.Option(False, "--public", help="公开收藏夹；默认私密。"),
-) -> None:
-    """新建收藏夹（默认私密）。新收藏夹排在默认收藏夹之后、其他收藏夹之前；用 `bili me fav-sort` 调位置。"""
-
-    async def body():
-        from .video import _folders
-
-        cred = config.require_credential()
-        folders = await _folders(cred)
-        if any(f["title"] == title for f in folders):
-            raise BiliError("invalid_argument", f"已经有叫 {title!r} 的收藏夹。", hint="换一个名称；同名收藏夹会让按名称选收藏夹变得不确定。")
-        if any(str(f["id"]) == title for f in folders):
-            raise BiliError("invalid_argument", f"{title!r} 是另一个收藏夹的 ID。", hint="换一个名称；否则按 ID 或名称选收藏夹会分不清。")
-        params = {"title": title, "intro": intro, "private": not public}
-        if output.settings.dry_run:
-            return {"dry_run": True, "action": "me.fav-create", "params": params}
-        guard.check("favorite")
-        res = await _fav_post(cred, FAV_FOLDER_ADD_URL, title=title, intro=intro, privacy=0 if public else 1) or {}
-        guard.record("favorite", params, "ok")
-        return {"id": res.get("id"), **params}
-
-    run(body)
 
 
 def _transfer(action: str, src: str, dst: str, videos: list[str]) -> None:
@@ -349,24 +323,8 @@ def _transfer(action: str, src: str, dst: str, videos: list[str]) -> None:
     run(body)
 
 
-@app.command("fav-copy")
-def fav_copy(
-    src: str = typer.Argument(..., help="源收藏夹 ID 或名称。"),
-    dst: str = typer.Argument(..., help="目标收藏夹 ID 或名称。"),
-    videos: list[str] = typer.Argument(..., help=f"BV 号（一次最多 {FAV_BATCH_MAX} 个）。"),
-) -> None:
-    """把视频从一个收藏夹复制到另一个，源收藏夹保持不变。目标里的收藏时间会变成现在。"""
-    _transfer("copy", src, dst, videos)
 
 
-@app.command("fav-move")
-def fav_move(
-    src: str = typer.Argument(..., help="源收藏夹 ID 或名称。"),
-    dst: str = typer.Argument(..., help="目标收藏夹 ID 或名称。"),
-    videos: list[str] = typer.Argument(..., help=f"BV 号（一次最多 {FAV_BATCH_MAX} 个）。"),
-) -> None:
-    """把视频从一个收藏夹移到另一个（源收藏夹里就没有了）。目标里的收藏时间会变成现在。"""
-    _transfer("move", src, dst, videos)
 
 
 def folder_order(folders: list[dict[str, Any]], target: dict[str, Any], after: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -379,40 +337,6 @@ def folder_order(folders: list[dict[str, Any]], target: dict[str, Any], after: d
     return [default, *rest[:pos], target, *rest[pos:]]
 
 
-@app.command("fav-sort")
-def fav_sort(
-    folder: str = typer.Argument(..., help="要移动的收藏夹 ID 或名称。"),
-    after: str = typer.Option(None, "--after", help="排到这个收藏夹（ID 或名称）后面。"),
-    first: bool = typer.Option(False, "--first", help="排到最前面（默认收藏夹之后）。"),
-) -> None:
-    """调整收藏夹之间的顺序：把一个收藏夹排到另一个后面，或排到最前面。"""
-
-    async def body():
-        from .video import _folders
-
-        if (after is None) == (not first):
-            raise BiliError("invalid_argument", "--after 和 --first 要指定一个，且只能指定一个。")
-        cred = config.require_credential()
-        folders = await _folders(cred)
-        target = pick_folder(folders, folder)
-        ref = pick_folder(folders, after) if after is not None else None
-        if ref is not None and ref["id"] == target["id"]:
-            raise BiliError("invalid_argument", "不能排到自己后面。")
-        order = folder_order(folders, target, ref)
-        cards = [_folder_card(f) for f in order]
-        if sum(1 for f in folders if f["default"]) != 1:
-            raise BiliError("api_error", "认不出唯一的默认收藏夹，为了不打乱顺序没有排序。", detail={"folders": [_folder_card(f) for f in folders]})
-        if [f["id"] for f in order] == [f["id"] for f in folders]:
-            return {"changed": False, "order": cards}
-        params = {"folder": target["title"], "order": [f["title"] for f in order]}
-        if output.settings.dry_run:
-            return {"dry_run": True, "action": "me.fav-sort", "params": params}
-        guard.check("favorite")
-        await _fav_post(cred, FAV_FOLDER_SORT_URL, sort=",".join(str(f["id"]) for f in order))
-        guard.record("favorite", params, "ok")
-        return {"changed": True, "order": cards, "note": "B 站返回成功，结果没有读回确认；用 `bili me favs` 查看。"}
-
-    run(body)
 
 
 def video_sort_steps(aids: list[int], after: int | None) -> str:
@@ -425,43 +349,6 @@ def video_sort_steps(aids: list[int], after: int | None) -> str:
     return ",".join(steps)
 
 
-@app.command("fav-sort-videos")
-def fav_sort_videos(
-    folder: str = typer.Argument(..., help="收藏夹 ID 或名称。"),
-    videos: list[str] = typer.Argument(..., help="BV 号，按想要的先后顺序。"),
-    after: str = typer.Option(None, "--after", help="第一个视频排到这个视频（BV 号）后面。"),
-    top: bool = typer.Option(False, "--top", help="第一个视频排到最前面。"),
-) -> None:
-    """调整收藏夹里视频的顺序：把这些视频按给定顺序排到最前面或某个视频后面。不改变收藏时间。"""
-
-    async def body():
-        from .video import _folders
-
-        if (after is None) == (not top):
-            raise BiliError("invalid_argument", "--after 和 --top 要指定一个，且只能指定一个。")
-        vids = _unique_videos(videos)
-        bvids, aids = [b for b, _ in vids], [a for _, a in vids]
-        after_aid = _aid(after) if after is not None else None
-        if after_aid is not None and after_aid in aids:
-            raise BiliError("invalid_argument", "--after 的视频不能同时在要排序的视频里。")
-        steps = video_sort_steps(aids, after_aid)
-        cred = config.require_credential()
-        f = pick_folder(await _folders(cred), folder)
-        params = {"folder": _folder_card(f), "bvids": bvids, "after": after, "top": top}
-        if output.settings.dry_run:
-            return {"dry_run": True, "action": "me.fav-sort-videos", "params": params}
-        guard.check("favorite")
-        await _fav_post(cred, FAV_RESOURCE_URL.format(action="sort"), media_id=f["id"], sort=steps)
-        guard.record("favorite", params, "ok")
-        return {
-            **params,
-            "note": (
-                "B 站对不在这个收藏夹里的视频、格式不对的排序也可能返回成功，结果没有读回确认。排序不改变收藏时间；"
-                "`bili me fav-videos` 会按新顺序列出，--since 轮询假设新收藏的视频在最前面，被排到后面的新视频会漏掉。"
-            ),
-        }
-
-    run(body)
 
 
 STATS_PERIODS = {"yesterday": -1, "week": 0, "month": 1, "3months": 2}
@@ -526,57 +413,8 @@ def stats(
     run(body)
 
 
-@app.command("set-sign")
-def set_sign(sign: str = typer.Argument(..., help=f"新的个性签名，最多 {SIGN_MAX_LEN} 字；传空字符串可清空。")) -> None:
-    """修改个性签名。"""
-
-    async def body():
-        cred = config.require_credential()
-        if len(sign) > SIGN_MAX_LEN:
-            raise BiliError("invalid_argument", f"签名最多 {SIGN_MAX_LEN} 字，当前 {len(sign)} 字。")
-        if output.settings.dry_run:
-            return {"dry_run": True, "action": "me.set_sign", "params": {"sign": sign}}
-        guard.check("profile")
-        await _update_profile(cred, usersign=sign)
-        guard.record("profile", {"sign": sign}, "ok")
-        return {"sign": sign, "updated": True}
-
-    run(body)
 
 
-@app.command("set-name")
-def set_name(
-    name: str = typer.Argument(..., help="新的昵称。"),
-    allow_cost: bool = typer.Option(
-        False, "--allow-cost", help="改名需要消耗硬币时，必须显式传入此参数才会执行。"
-    ),
-) -> None:
-    """修改昵称。非免费改名会消耗硬币，需要 --allow-cost；昵称是否可用会先检查。"""
-
-    async def body():
-        from bilibili_api.user import check_nickname
-
-        cred = config.require_credential()
-        ok, reason = await check_nickname(name)
-        if not ok:
-            raise BiliError("invalid_argument", f"昵称不可用：{reason}")
-        acc = await _account(cred)
-        free = bool(acc.get("nick_free"))
-        if not free and not allow_cost:
-            raise BiliError(
-                "invalid_argument",
-                "本次改名需要消耗硬币。",
-                hint="确认愿意花费硬币后，加上 --allow-cost 重新执行。",
-                detail={"rename_free": False},
-            )
-        if output.settings.dry_run:
-            return {"dry_run": True, "action": "me.set_name", "params": {"name": name, "rename_free": free}}
-        guard.check("profile")
-        await _update_profile(cred, uname=name)
-        guard.record("profile", {"name": name}, "ok")
-        return {"name": name, "updated": True, "rename_free": free}
-
-    run(body)
 
 
 def _square_png(path: Path) -> bytes:
@@ -599,34 +437,3 @@ def _square_png(path: Path) -> bytes:
     return buf.getvalue()
 
 
-@app.command("set-avatar")
-def set_avatar(image: Path = typer.Argument(..., help="头像图片路径（会居中裁成正方形）。")) -> None:
-    """修改头像。"""
-
-    async def body():
-        cred = config.require_credential()
-        png = _square_png(image)
-        if output.settings.dry_run:
-            return {"dry_run": True, "action": "me.set_avatar", "params": {"image": str(image), "bytes": len(png)}}
-        guard.check("profile")
-        async with web_client(cred, referer="https://account.bilibili.com/", timeout=30) as client:
-            resp = await client.post(
-                FACE_UPDATE_URL,
-                params={"csrf": cred.bili_jct},
-                data={"dopost": "save", "DisplayRank": "10000"},
-                files={"face": ("avatar.png", png, "image/png")},
-            )
-            resp.raise_for_status()
-            res = resp.json()
-        if res.get("code") != 0:
-            from bilibili_api.exceptions import ResponseCodeException
-
-            raise ResponseCodeException(res.get("code"), res.get("message"), res)
-        guard.record("profile", {"avatar": str(image)}, "ok")
-        return {
-            "updated": True,
-            "face": res.get("data"),
-            "note": "新头像需要通过 B 站审核后才会显示，`bili me show` 在此之前仍返回旧头像。",
-        }
-
-    run(body)

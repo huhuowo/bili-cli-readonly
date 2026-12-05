@@ -271,21 +271,6 @@ async def _send(
     return out
 
 
-@app.command()
-def post(
-    target: str = TARGET_ARG,
-    text: Optional[str] = typer.Argument(None, help="评论正文；也可用 --file。"),
-    type_: str = TYPE_OPT,
-    file: Optional[Path] = FILE_OPT,
-    at: list[str] = AT_OPT,
-    image: list[Path] = IMAGE_OPT,
-) -> None:
-    """发表一条评论，可用 --at 真正 @ 某人（对方会收到提醒），--image 附带图片。表情直接写 [笑哭] 这类文字，可用的见 `bili comment emotes`。"""
-
-    async def body():
-        return await _send(target, type_, read_text(text, file), None, None, at, image)
-
-    run(body)
 
 
 @app.command()
@@ -352,89 +337,12 @@ def _check_result(rpid: int, replies: list[dict[str, Any]], pinned_ids: set[int]
     return out
 
 
-@app.command()
-def pin(
-    target: str = TARGET_ARG,
-    rpid: int = RPID_ARG,
-    type_: str = TYPE_OPT,
-    undo: bool = typer.Option(False, "--undo", help="取消置顶。"),
-) -> None:
-    """置顶自己作品下的一条根评论（或用 --undo 取消）。每个评论区只能置顶一条，新置顶会替换旧的。"""
-
-    async def body():
-        cred = config.require_credential()
-        oid, rtype = resolve_target(target, type_)
-        params = {"oid": oid, "type": type_, "rpid": rpid, "pin": not undo}
-        if output.settings.dry_run:
-            return {"dry_run": True, "action": "comment.pin", "params": params}
-        guard.check("pin")
-        await comment.Comment(oid, rtype, rpid, credential=cred).pin(status=not undo)
-        guard.record("pin", params, "ok")
-        return {"rpid": rpid, "pinned": not undo}
-
-    run(body)
 
 
-@app.command()
-def reply(
-    target: str = TARGET_ARG,
-    rpid: int = typer.Argument(..., help="要回复的评论 ID。"),
-    text: Optional[str] = typer.Argument(None, help="回复正文；也可用 --file。"),
-    root: Optional[int] = typer.Option(
-        None, "--root", help="当回复的是楼中楼时，填它所在的根评论 ID（即该回复的 root 字段）。"
-    ),
-    type_: str = TYPE_OPT,
-    file: Optional[Path] = FILE_OPT,
-    at: list[str] = AT_OPT,
-) -> None:
-    """回复一条评论。回复根评论直接传 rpid；回复楼中楼时额外传 --root。可带 --at；B 站不允许回复带图。"""
-
-    async def body():
-        content = read_text(text, file)
-        if root is None or root == rpid:
-            return await _send(target, type_, content, rpid, None, at)
-        return await _send(target, type_, content, root, rpid, at)
-
-    run(body)
 
 
-@app.command()
-def like(
-    target: str = TARGET_ARG,
-    rpid: int = RPID_ARG,
-    type_: str = TYPE_OPT,
-    undo: bool = typer.Option(False, "--undo", help="取消点赞。"),
-) -> None:
-    """给评论点赞（或用 --undo 取消）。"""
-
-    async def body():
-        cred = config.require_credential()
-        oid, rtype = resolve_target(target, type_)
-        if output.settings.dry_run:
-            return {"dry_run": True, "action": "comment.like", "params": {"oid": oid, "type": type_, "rpid": rpid, "like": not undo}}
-        guard.check("like")
-        await comment.Comment(oid, rtype, rpid, credential=cred).like(status=not undo)
-        guard.record("like", {"oid": oid, "type": type_, "rpid": rpid, "like": not undo}, "ok")
-        return {"rpid": rpid, "liked": not undo}
-
-    run(body)
 
 
-@app.command()
-def delete(target: str = TARGET_ARG, rpid: int = RPID_ARG, type_: str = TYPE_OPT) -> None:
-    """删除自己发表的评论（或自己作品下的评论）。"""
-
-    async def body():
-        cred = config.require_credential()
-        oid, rtype = resolve_target(target, type_)
-        if output.settings.dry_run:
-            return {"dry_run": True, "action": "comment.delete", "params": {"oid": oid, "type": type_, "rpid": rpid}}
-        guard.check("delete")
-        await comment.Comment(oid, rtype, rpid, credential=cred).delete()
-        guard.record("delete", {"oid": oid, "type": type_, "rpid": rpid}, "ok")
-        return {"rpid": rpid, "deleted": True}
-
-    run(body)
 
 
 EMOTE_SAMPLE = 8

@@ -112,61 +112,6 @@ def normalize(item: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-@app.command()
-def post(
-    text: Optional[str] = typer.Argument(None, help="动态正文；也可用 --file。正文里的 @昵称 会自动转成 @ 提及。"),
-    file: Optional[Path] = typer.Option(None, "--file", "-f", help="从文件读取正文，`-` 表示 stdin。"),
-    image: list[Path] = typer.Option([], "--image", "-i", help=f"图片路径，可重复传入，最多 {MAX_IMAGES} 张。"),
-    topic: Optional[int] = typer.Option(None, "--topic", help="话题 ID。"),
-    at: list[str] = AT_OPT,
-    vote_title: Optional[str] = typer.Option(None, "--vote", help="附带一个投票：投票标题。配合 --option 使用。"),
-    vote_option: list[str] = typer.Option([], "--option", help="投票选项，可重复传入，2 到 20 个。"),
-    vote_multi: int = typer.Option(1, "--vote-multi", help="每人最多选几项，1 为单选。"),
-    vote_days: int = typer.Option(7, "--vote-days", help="投票持续天数，1 到 30。"),
-) -> None:
-    """发布一条文字或图文动态。--image 附图，--at 真正 @ 某人，--vote/--option 附带投票；表情直接写 [笑哭] 这类文字（见 `bili comment emotes --for dynamic`）。"""
-
-    async def body():
-        cred = config.require_credential()
-        content = read_text(text, file)
-        if len(image) > MAX_IMAGES:
-            raise BiliError("invalid_argument", f"最多 {MAX_IMAGES} 张图片，收到 {len(image)} 张。")
-        for p in image:
-            if not p.is_file():
-                raise BiliError("invalid_argument", f"图片不存在：{p}")
-        check_vote(vote_title, vote_option, vote_multi, vote_days)
-        mentions = await _mentions(at)
-        params = {"text": content, "images": [str(p) for p in image], "topic": topic, "mentions": mentions or None}
-        if vote_title:
-            params["vote"] = {"title": vote_title, "options": vote_option, "multi": vote_multi, "days": vote_days}
-        if output.settings.dry_run:
-            return {"dry_run": True, "action": "dynamic.post", "params": params}
-        pics = [Picture.from_file(str(p)) for p in image]
-        build = dynamic.BuildDynamic()
-        for name, mid in mentions.items():
-            if f"@{name}" not in content:  # already in the text: add_text turns it into a mention in place
-                build.add_at(mid, name).add_plain_text(" ")
-        build.add_text(content).add_image(pics)
-        if topic:
-            build.set_topic(topic)
-        guard.check("dynamic")
-        if vote_title:
-            from bilibili_api.utils.network import Api
-
-            created = await (
-                Api(url=VOTE_CREATE_URL, method="POST", verify=True, credential=cred, no_csrf=True, json_body=True)
-                .update_params(csrf=cred.bili_jct)
-                .update_data(**vote_payload(vote_title, vote_option, vote_multi, vote_days, config.my_mid(cred)))
-                .result
-            )
-            build.add_vote(created["vote_id"])
-            params["vote"]["vote_id"] = created["vote_id"]
-        res = await dynamic.send_dynamic(build, cred)
-        guard.record("dynamic", params, {"id": res.get("dyn_id_str") or res.get("dyn_id")})
-        dyn_id = str(res.get("dyn_id_str") or res.get("dyn_id"))
-        return {"id": dyn_id, "url": f"https://t.bilibili.com/{dyn_id}", "type": "image" if pics else "text", **params}
-
-    run(body)
 
 
 @app.command("list")
@@ -206,22 +151,6 @@ def show(dynamic_id: str = typer.Argument(..., help="动态 ID（t.bilibili.com/
     run(body)
 
 
-@app.command()
-def delete(dynamic_id: str = typer.Argument(..., help="要删除的动态 ID。")) -> None:
-    """删除自己的一条动态。"""
-
-    async def body():
-        cred = config.require_credential()
-        if not dynamic_id.isdigit():
-            raise BiliError("invalid_argument", f"动态 ID 必须是数字：{dynamic_id!r}")
-        if output.settings.dry_run:
-            return {"dry_run": True, "action": "dynamic.delete", "params": {"id": dynamic_id}}
-        guard.check("delete")
-        await dynamic.Dynamic(int(dynamic_id), credential=cred).delete()
-        guard.record("delete", {"dynamic_id": dynamic_id}, "ok")
-        return {"id": dynamic_id, "deleted": True}
-
-    run(body)
 
 
 @app.command("vote")

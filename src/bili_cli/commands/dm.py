@@ -232,62 +232,8 @@ async def _image_content(cred, path: Path) -> str:
                        "size": round(path.stat().st_size / 1024, 2)})
 
 
-@app.command()
-def send(
-    uid: str = typer.Argument(..., help="对方 UID，或 owner（主人）。"),
-    text: Optional[str] = typer.Argument(None, help=f"消息内容，最多 {MAX_LEN} 字；也可用 --file。只发图片时可以不写。"),
-    file: Optional[Path] = typer.Option(None, "--file", "-f", help="从文件读取内容，`-` 表示 stdin。"),
-    image: list[Path] = typer.Option([], "--image", "-i", help=f"随私信发的图片（png / jpg / gif / webp），可重复传入，最多 {MAX_DM_IMAGES} 张；每张图是单独一条消息，排在文字后面。"),
-    allow_new: bool = typer.Option(False, "--allow-new", help="允许给从没联系过、也不是互关的人发第一条私信（容易被判为骚扰，慎用）。"),
-) -> None:
-    """发私信 / 回复私信，可以带图片。被拒绝时不要自动重发。"""
-
-    async def body():
-        cred = config.require_credential()
-        talker = _resolve_uid(uid)
-        content = read_text(text, file) if (text is not None or file is not None) else ""
-        if not content and not image:
-            raise BiliError("invalid_argument", "没有要发的内容：写一段文字，或者用 --image 带图片。")
-        if len(content) > MAX_LEN:
-            raise BiliError("invalid_argument", f"私信最多 {MAX_LEN} 字，当前 {len(content)} 字。", hint="精简后再发，不要拆成多条连发。")
-        if len(image) > MAX_DM_IMAGES:
-            raise BiliError("invalid_argument", f"一次最多 {MAX_DM_IMAGES} 张图片，收到 {len(image)} 张。")
-        for p in image:
-            if not p.is_file():
-                raise BiliError("invalid_argument", f"找不到图片：{p}")
-            if p.suffix.lower() not in (".png", ".jpg", ".jpeg", ".gif", ".webp"):
-                raise BiliError("invalid_argument", f"不支持的图片格式：{p.name}", hint="用 png / jpg / gif / webp。")
-            if p.stat().st_size > 20 * 1024 * 1024:
-                raise BiliError("invalid_argument", f"图片太大（超过 20MB）：{p.name}")
-        if talker == int(cred.dedeuserid or 0):
-            raise BiliError("invalid_argument", "不能给自己发私信。")
-        reason = await _may_message(cred, talker)
-        if reason is None and not allow_new:
-            raise BiliError(
-                "invalid_argument",
-                "对方没有给你发过私信，也不是互关好友。",
-                hint="主动私信陌生人容易被判为骚扰；确有必要时加 --allow-new。",
-            )
-        params = {"uid": talker, "text": content or None, "images": [str(p) for p in image] or None, "allowed_because": reason or "allow_new"}
-        if output.settings.dry_run:
-            return {"dry_run": True, "action": "dm.send", "params": params}
-        me = config.my_mid(cred)
-        keys = []
-        guard.check("dm")
-        if content:
-            res = await _send_one(cred, me, talker, 1, json.dumps({"content": content}, ensure_ascii=False))
-            keys.append(res.get("msg_key"))
-        for p in image:
-            res = await _send_one(cred, me, talker, 2, await _image_content(cred, p))
-            keys.append(res.get("msg_key"))
-        guard.record("dm", params, {"msg_keys": keys})
-        return {**params, "sent": True, "msg_keys": keys}
-
-    run(body)
 
 
-from .autoreply import app as _autoreply_app  # noqa: E402
 from .dm_watch import watch as _watch  # noqa: E402
 
-app.add_typer(_autoreply_app, name="autoreply")
 app.command("watch")(_watch)

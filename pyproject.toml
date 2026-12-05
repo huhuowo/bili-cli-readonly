@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 # the PyPI name bili-cli is taken; the project and the `bili` command keep their names
 name = "bili-agent"
 dynamic = ["version"]
-description = "Bilibili command-line tool designed for AI agents: JSON output, stable error codes, zero interaction."
+description = "Read-Only (Anti-Spam / OWASP MCP02) fork of kukemc/bili-cli for AI agents: JSON output, zero write operations."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"

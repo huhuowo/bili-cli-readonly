@@ -587,28 +587,12 @@ async def _set_relation(who: str, action: str) -> dict[str, Any]:
     return {**params, "changed": True, **await _relation_with(u)}
 
 
-@app.command()
-def follow(who: str = USER_ARG) -> None:
-    """关注一个用户（已关注时什么也不做）。本地限制每小时最多 20 次关注 / 取关。"""
-    run(lambda: _set_relation(who, "follow"))
 
 
-@app.command()
-def unfollow(who: str = USER_ARG) -> None:
-    """取消关注一个用户（没关注时什么也不做）。"""
-    run(lambda: _set_relation(who, "unfollow"))
 
 
-@app.command()
-def block(who: str = USER_ARG) -> None:
-    """拉黑一个用户：对方不能再评论、私信、@ 你，你也会自动取关对方。用于应对骚扰。"""
-    run(lambda: _set_relation(who, "block"))
 
 
-@app.command()
-def unblock(who: str = USER_ARG) -> None:
-    """把一个用户移出黑名单（之前的关注不会恢复）。"""
-    run(lambda: _set_relation(who, "unblock"))
 
 
 @app.command()

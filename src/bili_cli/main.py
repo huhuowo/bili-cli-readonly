@@ -14,17 +14,19 @@ except ImportError:  # pragma: no cover - older typer depends on click directly
     from click.exceptions import UsageError
 
 from . import __version__, output
-from .commands import article, asr, auth, comment, danmaku, data, dm, dynamic, feed, hot, mcp, me, owner, search, season, skills, upload, user, video
+from .commands import article, asr, auth, comment, data, dm, dynamic, feed, hot, mcp, me, owner, search, skills, user, video
 from .errors import ERROR_TABLE, BiliError
 from .runtime import run
 
 app = typer.Typer(
     name="bili",
     help=(
-        "哔哩哔哩命令行工具，为 AI Agent 设计。\n\n"
+        "哔哩哔哩命令行工具（严格只读 · 防鱼灾版），为 AI Agent 设计。\n\n"
+        "本分支基于 kukemc/bili-cli (MIT) 物理切除了所有社交与投稿写操作（评论/点赞/投币/三连/发动态/发私信/关注/投稿等），"
+        "严格遵循最小权限只读原则。\n"
         "stdout 永远是一个 JSON：成功 {\"ok\": true, \"data\": ...}，"
         "失败 {\"ok\": false, \"error\": {\"code\", \"message\", \"hint\"}}，退出码非 0。"
-        "运行 `bili schema` 获取全部命令的机器可读描述。"
+        "运行 `bili schema` 获取全部只读命令的机器可读描述。"
     ),
     no_args_is_help=True,
     pretty_exceptions_enable=False,
@@ -36,11 +38,8 @@ app.add_typer(comment.app, name="comment")
 app.add_typer(search.app, name="search")
 app.add_typer(user.app, name="user")
 app.add_typer(feed.app, name="feed")
-app.add_typer(danmaku.app, name="danmaku")
 app.add_typer(me.app, name="me")
 app.add_typer(dynamic.app, name="dynamic")
-app.add_typer(upload.app, name="upload")
-app.add_typer(season.app, name="season")
 app.add_typer(asr.app, name="asr")
 app.add_typer(hot.app, name="hot")
 app.add_typer(dm.app, name="dm")
